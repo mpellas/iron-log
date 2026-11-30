@@ -110,7 +110,10 @@ jobs:
             echo "::error::KEYSTORE_BASE64 secret is empty. Run keystore-gen.yml first."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > android/upload.jks
+          # build.gradle's file() resolves storeFile relative to android/app/, so the
+          # keystore must live next to app/build.gradle. keystore.properties lives at the
+          # gradle root (android/) and is read via rootProject.file().
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload.jks
           cat > android/keystore.properties <<EOF
           storeFile=upload.jks
           storePassword=$KEYSTORE_PASSWORD
@@ -151,4 +154,4 @@ jobs:
       - name: Cleanup signing material
         if: always()
         run: |
-          rm -f android/upload.jks android/keystore.properties
+          rm -f android/app/upload.jks android/keystore.properties
