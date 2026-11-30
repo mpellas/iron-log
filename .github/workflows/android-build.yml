@@ -53,6 +53,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The default package list includes legacy 'tools' which modern sdkmanager
+          # rejects with exit 1. Pin to only what Capacitor needs. SDK versions come
+          # from android/variables.gradle (compileSdk=36, minSdk=24).
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Install npm deps
         run: npm ci
