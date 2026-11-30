@@ -114,6 +114,21 @@ jobs:
           # keystore must live next to app/build.gradle. keystore.properties lives at the
           # gradle root (android/) and is read via rootProject.file().
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload.jks
+          # Sanity-check that KEYSTORE_PASSWORD actually opens the keystore BEFORE Gradle
+          # tries. keytool prints a clear error we can act on; Gradle's is buried in a
+          # 200-line stack trace. If this fails, the KEYSTORE_PASSWORD secret doesn't
+          # match the KEYSTORE_BASE64 blob — regenerate or re-paste.
+          echo "Verifying keystore password..."
+          if ! keytool -list -keystore android/app/upload.jks -storepass "$KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::KEYSTORE_PASSWORD does not decrypt the keystore from KEYSTORE_BASE64. One of those secrets is stale — re-paste both from the latest keystore-bundle artifact."
+            exit 1
+          fi
+          # Same check for the key password against the alias.
+          if ! keytool -list -keystore android/app/upload.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" -keypass "$KEY_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::KEY_PASSWORD does not decrypt the key '$KEY_ALIAS'. If you regenerated the keystore, KEY_PASSWORD now equals KEYSTORE_PASSWORD — update it to match."
+            exit 1
+          fi
+          echo "✓ Both passwords validated against the keystore."
           cat > android/keystore.properties <<EOF
           storeFile=upload.jks
           storePassword=$KEYSTORE_PASSWORD
