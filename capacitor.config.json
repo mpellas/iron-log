@@ -1,0 +1,8 @@
+{
+  "appId": "com.pellas.ninetystrong",
+  "appName": "90Strong",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
