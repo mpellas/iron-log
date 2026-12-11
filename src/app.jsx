@@ -34,10 +34,29 @@
 // === END REGRESSION GUARDS ===
 import React, { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+// Native Filesystem + Share plugins (@capacitor/filesystem, @capacitor/share — the npm packages
+// stay in package.json so `cap sync` bundles their Android code). Registered directly instead of
+// importing the packages' JS so the bundle doesn't carry their browser fallbacks (~20 KB of
+// IndexedDB code the web build never calls). Only used when isNativeApp() is true, and registered
+// lazily so nothing Capacitor-specific runs at module load (keeps the vm regression harness happy).
+let _nativeFs=null,_nativeShare=null;
+function nativeFilesystem(){return _nativeFs||(_nativeFs=registerPlugin('Filesystem'));}
+function nativeShare(){return _nativeShare||(_nativeShare=registerPlugin('Share'));}
+const FS_DIR_CACHE = "CACHE";   // Directory.Cache
+const FS_ENC_UTF8 = "utf8";     // Encoding.UTF8
+
+// True inside the Google Play / App Store build (Capacitor WebView), false in a normal browser
+// tab or installed PWA. Gates native-only behaviour: backup via share sheet, camera capture,
+// hiding the PWA install card and the tip jar, skipping the service worker.
+function isNativeApp(){try{return Capacitor.isNativePlatform();}catch(e){return false;}}
 
 function loadHistory(){try{return JSON.parse(localStorage.getItem("ironlog:history")||"[]");}catch{return[];}}
 function saveHistory(h){try{localStorage.setItem("ironlog:history",JSON.stringify(h));}catch(e){}}
-function exportData(){
+// Returns a Promise<boolean>: true when the backup was handed off, false when the user closed
+// the native share sheet without choosing a destination.
+async function exportData(){
   // Pull videos/video-logs/lvl3-sessions straight from localStorage so this file doesn't depend on
   // the GymTracker helpers being hoisted above it.
   let videos=[],videoLogs={},lvl3Sessions=[];
@@ -61,12 +80,28 @@ function exportData(){
     exportedAt:new Date().toISOString(),
     version:"90strong-v3"
   };
-  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const json=JSON.stringify(data,null,2);
+  const filename=`90strong-backup-${new Date().toISOString().slice(0,10)}.json`;
+  if(isNativeApp()){
+    // The Android WebView ignores <a download> on blob: URLs, so the browser path below silently
+    // does nothing in the store build. Write the file to the app cache and open the system share
+    // sheet instead — the user picks Drive, Files, Gmail, etc.
+    const res=await nativeFilesystem().writeFile({path:filename,data:json,directory:FS_DIR_CACHE,encoding:FS_ENC_UTF8});
+    try{
+      await nativeShare().share({title:"90Strong backup",files:[res.uri],dialogTitle:"Save your 90Strong backup"});
+    }catch(e){
+      if(/cancel/i.test(String(e&&e.message)))return false;
+      throw e;
+    }
+    return true;
+  }
+  const blob=new Blob([json],{type:"application/json"});
   const url=URL.createObjectURL(blob);
   const a=document.createElement("a");
-  a.href=url;a.download=`90strong-backup-${new Date().toISOString().slice(0,10)}.json`;
+  a.href=url;a.download=filename;
   document.body.appendChild(a);a.click();
   document.body.removeChild(a);URL.revokeObjectURL(url);
+  return true;
 }
 // Hoisted URL sanitizer — used by import AND by any component rendering a user-supplied link.
 // Rejects javascript:, data:, vbscript: etc. Only https:// to YouTube hosts is allowed.
@@ -961,17 +996,20 @@ function parseCardioAiTarget(aiReps) {
 }
 
 const css=`
+  /* Safe-area insets. In the Android app Capacitor's SystemBars plugin sets --safe-area-inset-*
+     (non-zero only when the WebView draws under the system bars); in a browser/PWA env() applies. */
+  :root{--sat:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--sab:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));}
   :root{--bg:#0a0a0a;--surface:#131313;--surface2:#1c1c1c;--border:#2a2a2a;--accent:#c8f135;--accent2:#ff5c35;--text:#f0f0f0;--muted:#666;--danger:#ff3535;}
   *{box-sizing:border-box;margin:0;padding:0;}
   body{background:var(--bg);color:var(--text);font-family:'IBM Plex Sans',sans-serif;overscroll-behavior:none;}
-  .app{min-height:100vh;max-width:480px;margin:0 auto;background:var(--bg);padding-bottom:90px;}
-  .header{padding:24px 16px 16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:10;}
+  .app{min-height:100vh;max-width:480px;margin:0 auto;background:var(--bg);padding-bottom:calc(90px + var(--sab));}
+  .header{padding:calc(24px + var(--sat)) 16px 16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:10;}
   .header-top{display:flex;align-items:center;gap:5px;margin-bottom:4px;flex-wrap:wrap;}
   .logo{font-family:'Bebas Neue',sans-serif;font-size:32px;letter-spacing:2px;color:var(--accent);line-height:1;}
   .logo-sub{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted);letter-spacing:3px;text-transform:uppercase;}
   .date-badge{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted);margin-top:2px;}
   .header-key{background:none;border:none;color:var(--muted);font-size:15px;cursor:pointer;padding:0 6px;margin-left:0;line-height:1;min-width:44px;min-height:44px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;}
-  .nav{display:flex;border-bottom:1px solid var(--border);background:var(--bg);position:sticky;top:73px;z-index:9;}
+  .nav{display:flex;border-bottom:1px solid var(--border);background:var(--bg);position:sticky;top:calc(73px + var(--sat));z-index:9;}
   .nav-btn{flex:1;min-width:0;padding:14px 4px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:1px;text-transform:uppercase;cursor:pointer;transition:all 0.15s;min-height:44px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* On narrow screens, shrink label font before ellipsis kicks in. Two breakpoints:
      ≤360px — mid-shrink that keeps "HISTORY" readable; ≤300px — Fold-cover rescue. */
@@ -1080,7 +1118,7 @@ const css=`
   .chart-title{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:12px;}
   .prog-note{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted);text-align:center;margin-top:8px;font-style:italic;}
   .ai-badge{display:inline-flex;align-items:center;gap:5px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:2px;color:var(--accent2);text-transform:uppercase;background:rgba(255,92,53,0.08);border:1px solid rgba(255,92,53,0.25);border-radius:3px;padding:3px 7px;margin-bottom:14px;}
-  .key-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px;}
+  .key-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:100;display:flex;align-items:center;justify-content:center;padding:calc(20px + var(--sat)) 20px calc(20px + var(--sab));}
   /* PLAY: video library cards + mini/expanded player */
   .vid-card{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:8px;}
   .vid-card-top{display:flex;gap:10px;align-items:center;}
@@ -1132,7 +1170,7 @@ const css=`
   .vid-card-log-btn{background:var(--surface2);border:1px solid var(--accent);border-radius:5px;color:var(--accent);font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:2px;padding:9px 12px;margin-left:auto;cursor:pointer;text-transform:uppercase;flex-shrink:0;}
   .vid-card-log-btn:disabled{opacity:0.35;cursor:default;border-color:var(--border);color:var(--muted);}
   .vid-player{position:fixed;z-index:50;transition:all 0.2s ease;}
-  .vid-player.mini{bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--border);height:76px;display:flex;align-items:center;padding:8px 10px;gap:10px;}
+  .vid-player.mini{bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--border);height:calc(76px + var(--sab));display:flex;align-items:center;padding:8px 10px calc(8px + var(--sab));gap:10px;}
   .session-timer{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px;}
   .session-timer-start{width:100%;padding:14px 12px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:2px;min-height:44px;}
   .session-timer-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
@@ -1166,8 +1204,8 @@ const css=`
   .vid-player.mini .vid-status{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted);letterspacing:1px;margin-top:2px;}
   .vid-player.mini .vid-btn{background:var(--surface2);border:1px solid var(--border);border-radius:5px;color:var(--accent);font-size:14px;padding:8px 10px;cursor:pointer;flex-shrink:0;}
   .vid-player.mini .vid-btn.close{color:var(--muted);}
-  .vid-player.expanded{inset:0;background:rgba(0,0,0,0.96);display:flex;flex-direction:column;padding:16px 12px;position:fixed;}
-  .vid-player.expanded .vid-corner-btns{position:absolute;top:12px;left:0;right:0;display:flex;justify-content:space-between;padding:0 16px;z-index:2;}
+  .vid-player.expanded{inset:0;background:rgba(0,0,0,0.96);display:flex;flex-direction:column;padding:calc(16px + var(--sat)) 12px calc(16px + var(--sab));position:fixed;}
+  .vid-player.expanded .vid-corner-btns{position:absolute;top:calc(12px + var(--sat));left:0;right:0;display:flex;justify-content:space-between;padding:0 16px;z-index:2;}
   .vid-player.expanded .vid-corner-btn{background:rgba(30,30,30,0.85);border:1px solid var(--border);border-radius:50%;color:var(--accent);width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;cursor:pointer;padding:0;}
   .vid-player.expanded .vid-corner-btn.close{color:var(--danger);}
   .vid-player.expanded .vid-frame-wrap{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;margin-top:52px;}
@@ -1179,7 +1217,7 @@ const css=`
   .vid-player.expanded .vid-btn{background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--accent);font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:2px;padding:14px 18px;cursor:pointer;text-transform:uppercase;min-height:48px;}
   .vid-player.expanded .vid-btn.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600;}
   .vid-player.expanded .vid-btn.close{color:var(--muted);}
-  body.has-mini-player .app{padding-bottom:170px;}
+  body.has-mini-player .app{padding-bottom:calc(170px + var(--sab));}
   .key-modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;width:100%;max-width:420px;}
   .key-modal-title{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:2px;color:var(--accent);margin-bottom:8px;}
   .key-modal-desc{font-family:'IBM Plex Sans',sans-serif;font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:16px;}
@@ -2229,7 +2267,7 @@ function PlaylistModal({playlists,activePlaylist,onSave,onClose}){
   const setAsActive=(p)=>{setActive(p);};
 
   return(
-    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",zIndex:1000,display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"16px",overflowY:"auto"}}>
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",zIndex:1000,display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"calc(16px + var(--sat)) 16px calc(16px + var(--sab))",overflowY:"auto"}}>
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20,width:"100%",maxWidth:400,marginTop:8}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:16}}>
           <div style={{fontFamily:"Bebas Neue",fontSize:22,letterSpacing:2,color:"var(--accent)"}}>PLAYLISTS</div>
@@ -2303,13 +2341,16 @@ function DataModal({onClose,onImportDone}){
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:24,width:"100%",maxWidth:340}}>
         <div style={{fontFamily:"Bebas Neue",fontSize:22,letterSpacing:2,color:"var(--accent)",marginBottom:4}}>BACKUP & RESTORE</div>
         <div style={{fontFamily:"IBM Plex Mono",fontSize:12,color:"var(--muted)",letterSpacing:1,marginBottom:20}}>Export all your data or restore from a backup file.</div>
-        <button className="btn btn-accent" style={{width:"100%",padding:12,marginBottom:10,fontSize:12,letterSpacing:2}} onClick={()=>{exportData();setStatus("exported");}}>
+        <button className="btn btn-accent" style={{width:"100%",padding:12,marginBottom:10,fontSize:12,letterSpacing:2}} onClick={()=>{exportData().then(ok=>{if(ok)setStatus("exported");}).catch(e=>alert("Backup failed: "+(e&&e.message||e)));}}>
           ↓ EXPORT BACKUP
         </button>
         <button className="btn btn-ghost" style={{width:"100%",padding:12,marginBottom:10,fontSize:12,letterSpacing:2}} onClick={()=>fileRef.current.click()}>
           ↑ IMPORT BACKUP
         </button>
-        <input ref={fileRef} type="file" accept=".json" style={{display:"none"}} onChange={e=>{
+        {/* Native: accept any file. Backups saved through Drive/Files can come back typed as
+            application/octet-stream and would be greyed out under a .json filter; the import
+            itself validates the JSON. */}
+        <input ref={fileRef} type="file" accept={isNativeApp()?"*/*":".json"} style={{display:"none"}} onChange={e=>{
           const file=e.target.files?.[0];
           if(!file)return;
           importData(file,(ok,err)=>{
@@ -2344,7 +2385,7 @@ class ErrorBoundary extends React.Component{
   constructor(props){super(props);this.state={hasError:false,message:""};}
   static getDerivedStateFromError(error){return{hasError:true,message:error?.message||"Unknown error"};}
   componentDidCatch(error,info){console.error("App crashed:",error,info);}
-  handleBackup(){try{exportData();}catch(e){alert("Backup failed: "+e.message);}}
+  handleBackup(){exportData().catch(e=>alert("Backup failed: "+(e&&e.message||e)));}
   handleReload(){window.location.reload();}
   handleClearDraft(){try{clearDraftSession();clearSessionTiming();window.location.reload();}catch(e){window.location.reload();}}
   render(){
@@ -3428,7 +3469,10 @@ NOTE: build exactly ${pairCount} superset pairs in the "supersets" array (one ob
               <>
                 <div className="section-label">Add Exercise</div>
                 <label className="scan-btn" style={{cursor:scanLoading?"not-allowed":"pointer",opacity:scanLoading?0.4:1}}>
-                  <input type="file" accept="image/*" style={{display:"none"}} onChange={handlePhotoScan} disabled={scanLoading}/>
+                  {/* Native: capture="environment" makes Capacitor open the camera. Without it the
+                      Android WebView only offers the file picker (gallery). The web build keeps the
+                      browser's own camera-or-gallery chooser. */}
+                  <input type="file" accept="image/*" capture={isNativeApp()?"environment":undefined} style={{display:"none"}} onChange={handlePhotoScan} disabled={scanLoading}/>
                   📷 <span>SCAN MACHINE</span>
                 </label>
                 {scanLoading&&<div className="scan-loading"><div className="scan-spinner"/><div className="scan-loading-text">IDENTIFYING EQUIPMENT...</div></div>}
@@ -3777,20 +3821,21 @@ NOTE: build exactly ${pairCount} superset pairs in the "supersets" array (one ob
             <div className="section-label">What's Inside</div>
             <div className="help-p"><b>HELP</b> — how to use each part</div>
             <div className="help-p"><b>LOG</b> — record your workouts one exercise at a time</div>
-            <div className="help-p"><b>HISTORY</b> — every past session</div>
+            <div className="help-p"><b>HIST</b> — every past session</div>
             <div className="help-p"><b>GAINS</b> — progression charts per exercise</div>
-            <div className="help-p"><b>AI REC</b> — optional AI-generated workout tuned to your gym and profile. Only visible in LVL1 and LVL2 modes. Uses your own Anthropic API key.</div>
+            <div className="help-p"><b>AI</b> — optional AI-generated workout tuned to your gym and profile. Only visible in LVL1 and LVL2 modes. Uses your own Anthropic API key.</div>
             <div className="help-p"><b>PLAY</b> — a YouTube video library for workouts you follow along with</div>
             <div className="help-p"><b>LVL3</b> — circuit mode: build sessions by combining exercises across your videos, log as you flow through</div>
-
-            <div className="section-label">Install to Your Home Screen</div>
-            <div className="help-p">90Strong installs as a real app on Android, iOS, and desktop. Works offline, launches instantly, no browser URL bar. <b>Install from the HELP tab</b> — scroll to the top of HELP and tap the big <b>+ INSTALL 90STRONG</b> button, or follow the per-browser steps if the one-tap install isn't offered.</div>
 
             <div className="section-label">Modes</div>
             <div className="help-p">The <b>LVL</b> button in the top header switches between three modes: <b>LVL1</b> (standard AI-driven workouts), <b>LVL2</b> (high-intensity AI-driven workouts), and <b>LVL3</b> (circuit workouts built from your video library, no AI). The nav updates to show what's relevant to the current mode.</div>
 
+            {/* Already installed when running as the store app — the PWA install card makes no sense there. */}
+            {!isNativeApp()&&(<>
             <div className="section-label">Install to Your Home Screen</div>
+            <div className="help-p">90Strong installs as a real app on Android, iOS, and desktop. Works offline, launches instantly, no browser URL bar. Tap <b>+ INSTALL 90STRONG</b> below, or follow the per-browser steps if the one-tap install isn't offered.</div>
             <InstallPrompt/>
+            </>)}
 
             <div className="section-label">★ Set Up Your Profile First</div>
             <div className="help-p" style={{background:"var(--surface)",border:"1px solid var(--accent)",borderRadius:6,padding:"10px 12px"}}>Tap the <b>👤</b> icon in the header to tell the AI about <b>you</b>: gym type, priority muscle group, dominant side, dumbbell max, bodyweight, session time budget, progression preferences, and freeform notes. All fields are optional, defaults are neutral — but the AI's plans get much better once you fill this in. <b>Do this before generating your first AI workout.</b></div>
@@ -3887,6 +3932,12 @@ NOTE: build exactly ${pairCount} superset pairs in the "supersets" array (one ob
               <div className="help-p" style={{fontStyle:"italic",color:"var(--muted)"}}>Not yet given. You'll be asked the first time you tap AI REC or SCAN MACHINE.</div>
             )}
 
+            {/* Store build: no tip jar. Google Play's payments policy restricts in-app links to
+                outside payment flows, so the native build shows only the privacy link. */}
+            {isNativeApp()?(<>
+            <div className="section-label" style={{marginTop:24}}>Privacy</div>
+            <div className="help-p">90Strong keeps your workout data on your device.</div>
+            </>):(<>
             <div className="section-label" style={{marginTop:24}}>Support · Privacy</div>
             <div className="help-p">90Strong is free, has no ads, and keeps your data on your device. If it helps you train, you can toss a tip into the jar.</div>
             {/* NOTE: swap YOUR_USERNAME below for your actual Buy Me a Coffee or Ko-fi handle before shipping to users.
@@ -3901,6 +3952,7 @@ NOTE: build exactly ${pairCount} superset pairs in the "supersets" array (one ob
                 <a href={supportUrl} target="_blank" rel="noopener noreferrer" style={{display:"inline-block",padding:"12px 20px",background:"var(--accent)",color:"#0a0a0a",borderRadius:6,fontFamily:"'IBM Plex Mono',monospace",fontSize:12,letterSpacing:2,fontWeight:700,textDecoration:"none",minHeight:44,boxSizing:"border-box"}}>☕ BUY ME A COFFEE</a>
               );
             })()}
+            </>)}
             <div style={{marginTop:16}}><a href="privacy.html" style={{display:"inline-block",color:"var(--accent)",fontFamily:"'IBM Plex Mono',monospace",fontSize:12,letterSpacing:1,textDecoration:"none",border:"1px solid var(--border)",borderRadius:5,padding:"12px 16px",minHeight:44,boxSizing:"border-box"}}>→ Privacy Policy</a></div>
 
             <div style={{fontFamily:"IBM Plex Mono",fontSize:12,color:"var(--muted)",marginTop:24,textAlign:"center",letterSpacing:1}}>90STRONG · built for the honest workout</div>

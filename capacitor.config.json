@@ -2,7 +2,14 @@
   "appId": "com.pellas.ninetystrong",
   "appName": "90Strong",
   "webDir": "www",
+  "backgroundColor": "#0a0a0a",
   "android": {
     "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    }
   }
 }

@@ -27,11 +27,14 @@
 </head>
 <body>
 <div id="root"></div>
-<script src="app.js?v=2d1aa1cdf0"></script>
+<script src="app.js?v=b5c480676c"></script>
 <script>
   // Service worker registration — enables offline use and the Chrome / Android install prompt.
   // Scoped to /iron-log/ to match the GitHub Pages path. Failure is non-fatal.
-  if ("serviceWorker" in navigator) {
+  // Skipped in the store app: Capacitor already serves every asset from inside the APK, so a
+  // service worker only adds a second cache layer that can serve stale files after an update.
+  var isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  if ("serviceWorker" in navigator && !isNativeApp) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => { /* ignore */ });
     });

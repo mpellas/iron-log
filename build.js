@@ -53,10 +53,11 @@ async function build() {
 
   const bundleBytes = fs.statSync(path.join(ROOT, "app.js")).size;
   console.log(`✓ app.js: ${(bundleBytes / 1024).toFixed(1)} KB`);
-  // Sanity cap: React 18 + the app's current code is ~210 KB minified. If this suddenly jumps
-  // above 350 KB, something unexpected was imported.
-  if (bundleBytes > 350 * 1024) {
-    console.error(`✗ app.js exceeded 350 KB sanity cap (${bundleBytes} bytes). Investigate.`);
+  // Sanity cap: React 18 + the app's code + @capacitor/core (native bridge, ~13 KB) is ~355 KB
+  // minified as of Dec 2026. If this suddenly jumps above 400 KB, something unexpected was
+  // imported (e.g. a Capacitor plugin's full JS package instead of registerPlugin()).
+  if (bundleBytes > 400 * 1024) {
+    console.error(`✗ app.js exceeded 400 KB sanity cap (${bundleBytes} bytes). Investigate.`);
     process.exit(1);
   }
 

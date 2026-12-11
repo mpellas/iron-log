@@ -37,8 +37,8 @@
   <div class="sub">90Strong · Workout Tracker</div>
 
   <p>90Strong is a workout tracker. This policy describes what the app does with information. It covers two editions:</p>
-  <p><span class="tag tag-web">WEB</span>The browser version at <code>mpellas.github.io/iron-log</code>. No ads, no analytics, no cookies.</p>
-  <p><span class="tag tag-store">STORE</span>Future native builds published to Google Play and the Apple App Store. These editions include banner ads (Google AdMob) and the required consent flows. Store builds are not available yet; this policy covers them in advance.</p>
+  <p><span class="tag tag-web">WEB</span>The browser version at <code>mpellas.github.io/iron-log</code>. No ads, no analytics, and the app itself sets no cookies.</p>
+  <p><span class="tag tag-store">STORE</span>The app published on Google Play (and a possible future Apple App Store version). Current store builds contain <strong>no ads and no advertising or analytics SDK</strong>. If ads are added in a later update, this policy will be updated before that update ships, and the app will ask for any consent the law requires.</p>
 
   <h2>What stays on your device</h2>
   <p>Everything you log — exercises, sets, weights, reps, notes, YouTube video entries, and your profile fields (gym type, dumbbell max, bodyweight, dominant side, incline preference, session time budget, free-form notes) — is stored only in your browser's local storage, on the device you logged it from. We do not have a copy. If you clear your browser's site data, uninstall the home-screen app, or switch devices without exporting a backup, that data is lost.</p>
@@ -58,33 +58,27 @@
   <p>Each SCAN MACHINE request includes the photo you take, sent to identify the equipment.</p>
   <p>Anthropic processes each request to generate the response. Under their standard API terms, inputs and outputs (including any photo you send via SCAN MACHINE) may be retained for up to 30 days by default for trust and safety monitoring, after which they are deleted. Anthropic does not use this data to train their models. For the current retention terms see <a href="https://www.anthropic.com/legal/privacy" target="_blank" rel="noopener">anthropic.com/legal/privacy</a>.</p>
 
-  <h2>2. Google AdMob — ads in store builds <span class="tag tag-store">STORE</span></h2>
-  <p>The <strong>WEB edition has no ads and uses no ad SDK</strong>. Store builds include <a href="https://support.google.com/admob/answer/6128543" target="_blank" rel="noopener">Google AdMob</a> for banner ads. The AdMob SDK collects, at minimum:</p>
-  <ul>
-    <li>An advertising identifier (Android Advertising ID or iOS IDFA, with your OS-level permission).</li>
-    <li>Device model, operating-system version, screen size, and locale.</li>
-    <li>Coarse location derived from your IP address.</li>
-    <li>Ad interaction events (which ad was shown, whether you tapped it).</li>
-  </ul>
-  <p>On first launch of a store build, we show either Apple's App Tracking Transparency prompt (iOS) or Google's User Messaging Platform consent form (Android), as required by region. You can choose personalized or non-personalized ads, and you can change your choice later in your device settings: Android → Settings → Privacy → Ads; iOS → Settings → Privacy &amp; Security → Tracking.</p>
-  <p>Google's privacy policy applies to the data processed by the AdMob SDK: <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">policies.google.com/privacy</a>.</p>
+  <h2>2. Advertising — none</h2>
+  <p><span class="tag tag-web">WEB</span><span class="tag tag-store">STORE</span></p>
+  <p>Neither edition shows ads or includes an advertising SDK, and we do not collect an advertising ID.</p>
 
   <h2>3. YouTube embeds — only if you link a video</h2>
   <p><span class="tag tag-web">WEB</span><span class="tag tag-store">STORE</span></p>
   <p>If you add a YouTube URL to the PLAY tab and tap a video card, the video loads directly from YouTube's embed service. YouTube's privacy terms apply to that playback. We do not route the request through our own servers and we do not get any data from YouTube about your viewing.</p>
 
-  <h2>4. Static assets</h2>
-  <p><span class="tag tag-web">WEB</span></p>
-  <p>In the web edition, the app loads Google Fonts and the service worker from GitHub Pages. Those services may log your IP address as part of standard web serving. The store editions bundle these assets locally and do not call out for them.</p>
+  <h2>4. Fonts and hosting</h2>
+  <p><span class="tag tag-web">WEB</span><span class="tag tag-store">STORE</span></p>
+  <p>Both editions load fonts from Google Fonts when you are online, so Google's servers see your IP address as part of standard web serving. The web edition itself is hosted on GitHub Pages, which may log your IP the same way. The store editions load the app from inside the installed package.</p>
 
   <h2>Your API key</h2>
   <p>Your Anthropic API key is stored in plain text in your browser's local storage. It is used only in direct requests from your browser to Anthropic. It is not sent to any other server, not displayed anywhere in the UI after you save it, and not included in the backup export. You can clear it any time via the <code>⚙</code> icon.</p>
 
   <h2>Cookies and analytics</h2>
-  <p>90Strong sets no cookies. The <strong>WEB edition uses no analytics</strong> (no Google Analytics, no Mixpanel, no Posthog, no fingerprinting). The <strong>store editions include no analytics beyond the Google AdMob metrics listed above</strong> — we don't add our own tracking on top.</p>
+  <p>90Strong itself sets no cookies and uses no analytics in either edition (no Google Analytics, no Mixpanel, no Posthog, no fingerprinting). If you play a YouTube video, YouTube may set its own cookies under its own terms.</p>
 
   <h2>Backups and sharing</h2>
-  <p>The <code>💾</code> button exports your full workout history and settings as a JSON file to your device. You choose where that file goes. The export does <strong>not</strong> include your API key. The app does not upload backups anywhere.</p>
+  <p>The <code>💾</code> button exports your full workout history and settings as a JSON file. In the web edition it downloads to your device; in the store app it opens your phone's share sheet so you can save it to Drive, Files, email, etc. You choose where that file goes. The export does <strong>not</strong> include your API key. The app does not upload backups anywhere.</p>
+  <p><span class="tag tag-store">STORE</span>If Android's own device backup is turned on for your Google account, Android may include the app's data (including your API key) in that encrypted backup. That backup belongs to your Google account; we never receive it.</p>
 
   <h2>Children</h2>
   <p>90Strong is not directed at children under 13 and does not knowingly collect any information from them. Store builds will be age-rated to reflect this.</p>
@@ -95,10 +89,9 @@
     <li>Export your data (<code>💾</code> button).</li>
     <li>Delete your API key (<code>⚙</code> icon).</li>
     <li>Revoke AI data-sharing consent (HELP tab → "AI Data Sharing").</li>
-    <li>Change your ad personalization choice in OS settings (Android: Settings → Privacy → Ads; iOS: Settings → Privacy &amp; Security → Tracking).</li>
     <li>Delete the app, which deletes all local data on that device.</li>
   </ul>
-  <p>Under GDPR (EU), CCPA (California), and similar laws, you have the right to access, correct, delete, or receive a copy of personal data about you. Because 90Strong's app code does not transmit personal data to any server we control, those requests are satisfied by the export + delete options above. For data collected by Anthropic or Google AdMob, exercise those rights through their own services.</p>
+  <p>Under GDPR (EU), CCPA (California), and similar laws, you have the right to access, correct, delete, or receive a copy of personal data about you. Because 90Strong's app code does not transmit personal data to any server we control, those requests are satisfied by the export + delete options above. For data processed by Anthropic, YouTube or Google Fonts, exercise those rights through their own services.</p>
 
   <h2>Changes to this policy</h2>
   <p>If this policy changes, the updated date at the bottom changes too. The source history of this page is public at <a href="https://github.com/mpellas/iron-log" target="_blank" rel="noopener">github.com/mpellas/iron-log</a>.</p>
@@ -108,7 +101,7 @@
 
   <a href="./" class="back">← Back to the app</a>
 
-  <div class="updated">Last updated: November 16, 2026</div>
+  <div class="updated">Last updated: December 10, 2026</div>
 </div>
 </body>
 </html>
