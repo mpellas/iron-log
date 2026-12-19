@@ -35,6 +35,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # "true" when the closed-testing key is set. A keyed bundle must never be attached to a
+      # public GitHub Release (the repo is public, so anyone could extract the key from it).
+      HAS_TESTER_KEY: ${{ secrets.TESTER_API_KEY != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -158,10 +162,17 @@ jobs:
         with:
           name: aab-${{ steps.ver.outputs.versionName }}-code${{ steps.ver.outputs.versionCode }}
           path: ${{ steps.aab.outputs.path }}
-          retention-days: 14
+          # Keyed tester builds: keep the download window short.
+          retention-days: ${{ env.HAS_TESTER_KEY == 'true' && 3 || 14 }}
 
-      - name: Create GitHub Release (tag pushes only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Note — tester build not published
+        if: env.HAS_TESTER_KEY == 'true'
+        run: |
+          echo "### Tester build (contains the tester API key)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Not attached to any public GitHub Release. Download the AAB from this run's Artifacts (kept 3 days)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create GitHub Release (tag pushes only, keyless builds only)
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_TESTER_KEY != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.aab.outputs.path }}
