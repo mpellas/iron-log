@@ -244,6 +244,11 @@ function buildUserContextFromProfile(p){
   return lines.join("\n");
 }
 function loadApiKey(){return localStorage.getItem("ironlog:apikey")||"";}
+// Tester key for closed-testing builds of the Android app. build.js injects it from the
+// TESTER_API_KEY GitHub secret into the Android bundle only (www/app.js); the web build
+// served from the public repo always gets "". A key the user saves themselves wins.
+const BUILTIN_TESTER_KEY=(typeof __TESTER_API_KEY__!=="undefined"?__TESTER_API_KEY__:"");
+function builtInKey(){return isNativeApp()?BUILTIN_TESTER_KEY:"";}
 function loadKeySkipped(){return localStorage.getItem("ironlog:key-skipped")==="1";}
 function saveKeySkipped(v){try{if(v)localStorage.setItem("ironlog:key-skipped","1");else localStorage.removeItem("ironlog:key-skipped");}catch(e){}}
 // One-tap tester onboarding: if the page loads with #key=sk-ant-... in the URL, grab it, save it,
@@ -1315,13 +1320,18 @@ function ProfileModal({profile,onSave,onClose,onReset}){
   );
 }
 
-function ApiKeyModal({onSave,hasKey,onRemove,onClose,onSkip}){
+function ApiKeyModal({onSave,hasKey,builtIn=false,onRemove,onClose,onSkip}){
   const [val,setVal]=useState("");
   return(
     <div className="key-modal-overlay">
       <div className="key-modal">
         <div className="key-modal-title">90STRONG</div>
-        {hasKey?(
+        {builtIn?(
+          <div className="key-modal-desc" style={{textAlign:"center"}}>
+            <div style={{color:"var(--accent)",fontFamily:"'IBM Plex Mono',monospace",fontSize:13,fontWeight:"bold",letterSpacing:2,marginBottom:8}}>✓ TESTER KEY ACTIVE</div>
+            AI features work with the key built into this test version. To use your own Anthropic key instead, paste it below.
+          </div>
+        ):hasKey?(
           <div className="key-modal-desc" style={{textAlign:"center"}}>
             <div style={{color:"var(--accent)",fontFamily:"'IBM Plex Mono',monospace",fontSize:13,fontWeight:"bold",letterSpacing:2,marginBottom:8}}>✓ KEY SAVED</div>
             A key is currently stored on this device. Enter a new key below to replace it, remove it, or cancel.
@@ -1332,14 +1342,14 @@ function ApiKeyModal({onSave,hasKey,onRemove,onClose,onSkip}){
           </div>
         )}
         <input className="key-input" type="password" autoComplete="off" placeholder="sk-ant-..." value={val} onChange={e=>setVal(e.target.value)}/>
-        <button className="btn btn-accent" style={{width:"100%",padding:14,opacity:val.trim()?1:0.5,cursor:val.trim()?"pointer":"default"}} disabled={!val.trim()} onClick={()=>val.trim()&&onSave(val.trim())}>{hasKey?"REPLACE KEY":"SAVE & START"}</button>
+        <button className="btn btn-accent" style={{width:"100%",padding:14,opacity:val.trim()?1:0.5,cursor:val.trim()?"pointer":"default"}} disabled={!val.trim()} onClick={()=>val.trim()&&onSave(val.trim())}>{builtIn?"USE MY KEY":hasKey?"REPLACE KEY":"SAVE & START"}</button>
         {!hasKey&&onSkip&&(
           <button style={{width:"100%",padding:12,marginTop:8,background:"none",border:"1px solid var(--border)",borderRadius:6,color:"var(--muted)",fontFamily:"'IBM Plex Mono',monospace",fontSize:12,letterSpacing:2,cursor:"pointer"}} onClick={onSkip}>SKIP — USE WITHOUT AI</button>
         )}
         {hasKey&&(
           <div style={{display:"flex",gap:8,marginTop:8}}>
             <button style={{flex:1,padding:12,background:"none",border:"1px solid var(--border)",borderRadius:6,color:"var(--muted)",fontFamily:"'IBM Plex Mono',monospace",fontSize:12,letterSpacing:2,cursor:"pointer"}} onClick={onClose}>CANCEL</button>
-            <button style={{flex:1,padding:12,background:"none",border:"1px solid var(--danger)",borderRadius:6,color:"var(--danger)",fontFamily:"'IBM Plex Mono',monospace",fontSize:12,letterSpacing:2,cursor:"pointer"}} onClick={()=>{if(window.confirm("Remove the API key? AI features won't work until you add a new one."))onRemove();}}>REMOVE KEY</button>
+            {!builtIn&&<button style={{flex:1,padding:12,background:"none",border:"1px solid var(--danger)",borderRadius:6,color:"var(--danger)",fontFamily:"'IBM Plex Mono',monospace",fontSize:12,letterSpacing:2,cursor:"pointer"}} onClick={()=>{if(window.confirm("Remove the API key? AI features won't work until you add a new one."))onRemove();}}>REMOVE KEY</button>}
           </div>
         )}
         <div className="key-note">STORED LOCALLY · NEVER DISPLAYED · NEVER SENT ANYWHERE EXCEPT ANTHROPIC</div>
@@ -2475,7 +2485,7 @@ function GymTracker(){
   // so the user explicitly confirms before overwriting a stored key (a mitigation against
   // malicious links tricking users into switching to an attacker's API key).
   const [pendingHashKey,setPendingHashKey]=useState(()=>extractKeyFromHash());
-  const [apiKey,setApiKey]=useState(()=>loadApiKey());
+  const [apiKey,setApiKey]=useState(()=>loadApiKey()||builtInKey());
   const [showKeyModal,setShowKeyModal]=useState(false);
   // AI data-sharing consent (Apple 5.1.2(i)). Timestamp (ISO) when the user accepted, or "" if not yet.
   // When a user taps AI REC or SCAN MACHINE without consent, we open AIConsentModal and stash the
@@ -2728,7 +2738,7 @@ function GymTracker(){
   const [scanResult,setScanResult]=useState(null);
 
   const handleSaveKey=(k)=>{saveApiKey(k);setApiKey(k);setShowKeyModal(false);saveKeySkipped(false);setKeySkipped(false);};
-  const handleRemoveKey=()=>{saveApiKey("");setApiKey("");setShowKeyModal(false);};
+  const handleRemoveKey=()=>{saveApiKey("");setApiKey(builtInKey());setShowKeyModal(false);};
   const handleCloseKeyModal=()=>{setShowKeyModal(false);};
   const handleSkipKey=()=>{saveKeySkipped(true);setKeySkipped(true);setShowKeyModal(false);setTab("log");};
   // AI consent handlers. Accept stamps the timestamp AND resumes the pending action in the same
@@ -3358,7 +3368,7 @@ NOTE: build exactly ${pairCount} superset pairs in the "supersets" array (one ob
           </div>
         </div>
       )}
-      {!pendingHashKey&&((!apiKey&&!keySkipped)||showKeyModal)&&<ApiKeyModal onSave={handleSaveKey} hasKey={!!apiKey} onRemove={handleRemoveKey} onClose={handleCloseKeyModal} onSkip={handleSkipKey}/>}
+      {!pendingHashKey&&((!apiKey&&!keySkipped)||showKeyModal)&&<ApiKeyModal onSave={handleSaveKey} hasKey={!!apiKey} builtIn={!!apiKey&&apiKey===builtInKey()&&!loadApiKey()} onRemove={handleRemoveKey} onClose={handleCloseKeyModal} onSkip={handleSkipKey}/>}
       {pendingAiAction&&<AIConsentModal trigger={pendingAiAction.type} onAccept={handleAcceptAiConsent} onCancel={handleCancelAiConsent}/>}
       {showProfileModal&&<ProfileModal profile={profile} onSave={handleSaveProfile} onClose={()=>setShowProfileModal(false)} onReset={handleResetProfile}/>}
       {showCardioModal&&<CardioEquipmentModal selected={cardioEquipment} onSave={list=>{setCardioEquipment(list);}} onClose={()=>setShowCardioModal(false)} gymType={profile.gymType}/>}

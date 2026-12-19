@@ -26,9 +26,9 @@ const esbuild = require("esbuild");
 const ROOT = __dirname;
 const SRC = path.join(ROOT, "src");
 
-async function build() {
-  // 1. Bundle app.jsx → app.js
-  const result = await esbuild.build({
+// esbuild options shared by the public web bundle and the Android-only bundle.
+function bundleOptions(outfile, testerKey) {
+  return {
     entryPoints: [path.join(SRC, "app.jsx")],
     bundle: true,
     minify: true,
@@ -41,13 +41,29 @@ async function build() {
     legalComments: "none",
     define: {
       "process.env.NODE_ENV": '"production"',
+      // Closed-testing API key. "" everywhere except the Android bundle built in CI.
+      __TESTER_API_KEY__: JSON.stringify(testerKey),
     },
-    outfile: path.join(ROOT, "app.js"),
+    outfile,
     logLevel: "info",
-  });
+  };
+}
+
+// Anthropic keys look like sk-ant-...; the public files must never contain one.
+const KEY_PATTERN = /sk-ant-[A-Za-z0-9_-]{8,}/;
+
+async function build() {
+  // 1. Bundle app.jsx → app.js (public web bundle: committed and served by GitHub Pages,
+  //    so it is ALWAYS built without the tester key).
+  const result = await esbuild.build(bundleOptions(path.join(ROOT, "app.js"), ""));
 
   if (result.errors.length) {
     console.error("Build failed with", result.errors.length, "errors");
+    process.exit(1);
+  }
+
+  if (KEY_PATTERN.test(fs.readFileSync(path.join(ROOT, "app.js"), "utf8"))) {
+    console.error("✗ app.js contains an Anthropic API key. The public bundle must never carry a key.");
     process.exit(1);
   }
 
@@ -130,6 +146,20 @@ async function build() {
     fs.copyFileSync(from, path.join(WWW, name));
   }
   console.log(`✓ www/ mirrored (${WEB_ASSETS.length} files)`);
+
+  // 5. Closed-testing builds: rebuild ONLY www/app.js (the Android copy) with the tester key
+  //    from the TESTER_API_KEY secret. The root app.js above stays keyless. www/ is gitignored
+  //    and only the Android workflow sets the variable. Delete the secret to ship keyless builds.
+  const testerKey = (process.env.TESTER_API_KEY || "").trim();
+  if (testerKey) {
+    if (!KEY_PATTERN.test(testerKey)) {
+      console.error("✗ TESTER_API_KEY doesn't look like an Anthropic key (sk-ant-...). Check the secret.");
+      process.exit(1);
+    }
+    const keyed = await esbuild.build({ ...bundleOptions(path.join(WWW, "app.js"), testerKey), logLevel: "warning" });
+    if (keyed.errors.length) process.exit(1);
+    console.log("✓ www/app.js rebuilt with the tester key (Android build only)");
+  }
 
   console.log("Build complete.");
 }

@@ -64,6 +64,10 @@ jobs:
         run: npm ci
 
       - name: Build web bundle (esbuild) + mirror to www/
+        env:
+          # Closed-testing key, baked into the Android bundle only (www/app.js). Leave the
+          # secret unset — or delete it after testing — and the app needs the user's own key.
+          TESTER_API_KEY: ${{ secrets.TESTER_API_KEY }}
         run: npm run build
 
       - name: Verify (regression + jsdom smoke)
