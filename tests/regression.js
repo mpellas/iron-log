@@ -61,6 +61,7 @@ const exportsList = [
   "BODYWEIGHT_EXERCISES", "TIMED_EXERCISES", "CARDIO_EXERCISES", "RUNG_EXERCISES",
   "LEVEL_EXERCISES", "ASSISTED_EXERCISES", "UNILATERAL_EXERCISES",
   "buildGymExclusionSet", "EXERCISE_LIBRARY", "GYM_ONLY_EXPLICIT", "PF_SPECIFIC_EXERCISES",
+  "getSwapSuggestions", "movementPattern", "exerciseEquipment", "swapStationKey",
 ];
 const wrapped = `
   (() => {
@@ -189,6 +190,59 @@ const singleSideCheck = s => {
 t("single-side: L-only typed → 'R empty'", singleSideCheck({ weightL: "50", repsL: "8", weightR: "", repsR: "" }) === "R empty");
 t("single-side: R-only typed → 'L empty'", singleSideCheck({ weightL: "", repsL: "", weightR: "40", repsR: "10" }) === "L empty");
 t("single-side: both filled → null", singleSideCheck({ weightL: "50", repsL: "8", weightR: "50", repsR: "8" }) === null);
+
+
+// ── "Machine taken" swap suggestions (any gym type) ──────────────────────────────────────────────
+{
+  const { getSwapSuggestions, movementPattern, exerciseEquipment, swapStationKey } = exported;
+  const LIB = EXERCISE_LIBRARY;
+  const all = r => r.best.map(b => b.name).concat(r.rest);
+  {
+    const r = getSwapSuggestions("Smith Machine Bench Press", "Chest", { library: LIB, gymType: "planet-fitness" });
+    t("swap PF: never offers barbell lifts", !all(r).some(n => /^Barbell |EZ-Bar/.test(n)));
+    t("swap PF: Smith bench → a press on other equipment first", movementPattern(r.best[0].name) === "press" && exerciseEquipment(r.best[0].name) !== "smith");
+    t("swap: never offers the taken exercise itself", !all(r).includes("Smith Machine Bench Press"));
+  }
+  {
+    const r = getSwapSuggestions("Leg Press", "Legs", { library: LIB, gymType: "home" });
+    t("swap home: no machine/cable/Smith leg options", !all(r).some(n => ["machine", "cable", "smith"].includes(exerciseEquipment(n))));
+    t("swap home: Leg Press → squat pattern first", movementPattern(r.best[0].name) === "squat");
+  }
+  {
+    const r = getSwapSuggestions("Lat Pulldown", "Back", { library: LIB, gymType: "commercial" });
+    t("swap: Lat Pulldown best 5 are vertical pulls", r.best.length === 5 && r.best.every(b => movementPattern(b.name) === "vertical-pull"));
+    t("swap: Lat Pulldown best 5 stay off the busy cable stack", r.best.every(b => exerciseEquipment(b.name) !== "cable"));
+    t("swap: best list mixes equipment types", new Set(r.best.map(b => exerciseEquipment(b.name))).size >= 2);
+  }
+  {
+    const r = getSwapSuggestions("Leg Extension", "Legs", { library: LIB, gymType: "commercial" });
+    t("swap: same-station variant (Single-Leg Extension) not first", r.best[0].name !== "Single-Leg Extension");
+    t("swap: station key ties Single-Leg Extension to Leg Extension", swapStationKey("Single-Leg Extension") === swapStationKey("Leg Extension"));
+  }
+  {
+    const r = getSwapSuggestions("Treadmill", "Cardio", { library: LIB, gymType: "hotel-basic" });
+    t("swap hotel: Treadmill → another cardio machine first", movementPattern(r.best[0].name) === "cardio-machine");
+    t("swap hotel: never offers machines hotels lack", !all(r).some(n => ["Arc Trainer", "Stair Climber", "Rowing Machine", "Ski Erg", "Recumbent Bike"].includes(n)));
+  }
+  {
+    const r = getSwapSuggestions("Dumbbell Bench Press", "Chest", { library: LIB, gymType: "commercial", unavailable: ["Push-Ups"], inWorkout: ["Barbell Bench Press"] });
+    t("swap: skips 🚫 unavailable exercises", !all(r).includes("Push-Ups"));
+    t("swap: skips exercises already in this workout", !all(r).includes("Barbell Bench Press"));
+  }
+  {
+    const hist = [{ exercises: [{ name: "Machine Chest Press", sets: [{ weight: "90", reps: "10" }, { weight: "100", reps: "8" }] }] }];
+    const r = getSwapSuggestions("Smith Machine Bench Press", "Chest", { library: LIB, gymType: "planet-fitness", history: hist });
+    const mc = r.best.find(b => b.name === "Machine Chest Press");
+    t("swap: an exercise done before makes the best list", !!mc);
+    t("swap: shows last weight×reps from history", !!mc && mc.reasons.includes("last 100×8"));
+  }
+  t("swap pattern: Straight-Arm Pulldown is a pullover", movementPattern("Straight-Arm Pulldown") === "pullover");
+  t("swap equipment: Straight-Bar Pushdown is cable, not barbell", exerciseEquipment("Straight-Bar Pushdown") === "cable");
+  t("swap pattern: Lying Leg Curl is not a biceps curl", movementPattern("Lying Leg Curl") === "leg-curl");
+  t("swap pattern: Machine Glute Kickback is not a triceps move", movementPattern("Machine Glute Kickback") === "hip");
+  t("swap equipment: bodyweight Calf Raises isn't a machine", exerciseEquipment("Calf Raises") !== "machine");
+  t("swap: unknown muscle group returns nothing", getSwapSuggestions("X", "Nope", { library: LIB }).best.length === 0);
+}
 
 console.log("---");
 console.log(`${pass}/${pass + fail} passed`);

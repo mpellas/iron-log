@@ -612,6 +612,128 @@ function buildGymExclusionSet(gymType,library){
   }));
   return exclude;
 }
+
+// ── "Machine taken" swap suggestions ─────────────────────────────────────────────────────────────
+// The library is a flat list of names per muscle group, so equipment and movement pattern are read
+// from the exercise NAME. Used by the ⇄ swap drawer to rank same-muscle alternatives for whatever
+// gym type the user picked (filtering goes through buildGymExclusionSet, so it works for any gym).
+const SWAP_EQUIPMENT_LABELS={barbell:"barbell",smith:"Smith machine",dumbbell:"dumbbells",cable:"cable",machine:"machine",kettlebell:"kettlebell",trx:"TRX",bodyweight:"bodyweight",band:"band"};
+function exerciseEquipment(name){
+  const n=name||"";
+  if(/\bSmith\b/i.test(n))return"smith";
+  if(/\bTRX\b/i.test(n))return"trx";
+  if(/Kettlebell/i.test(n))return"kettlebell";
+  if(/\bBand(ed)?\b/i.test(n))return"band";
+  if(/Barbell|EZ-Bar|\bT-Bar\b|Landmine/i.test(n))return"barbell";
+  if(/Dumbbell|\bDB\b/i.test(n))return"dumbbell";
+  if(/Cable|Pulldown|Pushdown|Crossover|Face Pull|Pallof|Woodchop/i.test(n))return"cable";
+  if(/Machine|Pec Deck|Leg Press|Hack Squat|Leg Extension|Leg Curl|Seated Row|Seated Calf|Standing Calf Raise|Calf Raise Machine|Abductor|Adductor|Assisted|Hyperextension|Glute-Ham|Captain|Elevate|PF360|Treadmill|Bike|Elliptical|Arc Trainer|Stair|Rowing|Ski Erg/i.test(n))return"machine";
+  if(BODYWEIGHT_EXERCISES.has(n))return"bodyweight";
+  if(/Push-Up|Pushup|Pull-Up|Chin-Up|\bDips?\b|Plank|Crunch|Sit-Up|Burpee|Mountain Climber/i.test(n))return"bodyweight";
+  return"other";
+}
+// Order matters: more specific patterns first ("Leg Curl" before "Curl", "Straight-Arm Pulldown"
+// before "Pulldown", "Upright Row" before "Row").
+const SWAP_PATTERNS=[
+  ["cardio-machine",/Treadmill|Bike|Elliptical|Arc Trainer|Stair Climber|Stairmaster|Rowing Machine|Ski Erg/i],
+  ["wrist",/Wrist Curl/i],
+  ["hip",/Glute Kickback|Abductor|Adductor|Inner Thigh|Outer Thigh|Clamshell|Fire Hydrant|Donkey Kick/i],
+  ["leg-curl",/Leg Curl|Hamstring Curl|Glute-Ham|Nordic/i],
+  ["leg-extension",/Leg Extension/i],
+  ["calf",/Calf/i],
+  ["shrug",/Shrug/i],
+  ["upright-row",/Upright Row/i],
+  ["rear-delt",/Rear Delt|Reverse Fly|Reverse Pec Deck|Face Pull|Bent-Over Lateral|Bent-Over Raise|Y-Fly/i],
+  ["lateral-raise",/Lateral Raise|Side Raise|Y-Raise/i],
+  ["front-raise",/Front Raise/i],
+  ["fly",/Fly|Flye|Crossover|Pec Deck/i],
+  ["overhead-press",/Overhead Press|Shoulder Press|Military|Arnold|Push Press|Landmine Press/i],
+  ["pullover",/Pullover|Straight-Arm/i],
+  ["vertical-pull",/Pulldown|Pull-Up|Pullup|Chin-Up|Chinup/i],
+  ["row",/Row/i],
+  ["hinge",/Deadlift|RDL|Good Morning|Hip Thrust|Glute Bridge|Hyperextension|Back Extension|Swing/i],
+  ["squat",/Squat|Leg Press|Lunge|Step-Up|Hack/i],
+  ["triceps-extension",/Pushdown|Skull|Kickback|Triceps? Extension|French Press/i],
+  ["dip",/\bDips?\b/i],
+  ["press",/Press|Push-Up|Pushup/i],
+  ["curl",/Curl/i],
+  ["core-flexion",/Crunch|Sit-Up|Leg Raise|Knee Raise|Scrunch|V-Up|Toe Touch/i],
+  ["core-rotation",/Twist|Woodchop|Russian|Rotation/i],
+  ["core-stability",/Plank|Dead Bug|Pallof|Hollow|Bird Dog/i],
+];
+function movementPattern(name){for(const[p,re]of SWAP_PATTERNS)if(re.test(name||""))return p;return"other";}
+// Second-tier matches: different movement, same job (a squat still hits quads when the leg extension
+// is taken; a press still hits chest when the fly station is taken).
+const SWAP_RELATED={
+  "leg-extension":["squat"],"squat":["leg-extension"],"leg-curl":["hinge"],"hinge":["leg-curl"],
+  "fly":["press"],"press":["fly","dip","overhead-press"],"dip":["press","triceps-extension"],"triceps-extension":["dip"],
+  "pullover":["vertical-pull"],"vertical-pull":["pullover","row"],"row":["vertical-pull"],
+  "lateral-raise":["overhead-press","upright-row"],"overhead-press":["lateral-raise","front-raise","press"],
+  "front-raise":["overhead-press"],"upright-row":["lateral-raise","shrug"],"rear-delt":["row"],
+};
+// Which station an exercise occupies, so variants of a taken station rank low. All cable work shares
+// the cable stack and all Smith work the Smith machine; other machines match by name with grip/side
+// variants stripped ("Single-Leg Extension" = "Leg Extension"). "" = not station-bound.
+function swapStationKey(name){
+  const e=exerciseEquipment(name);
+  if(e==="cable"||e==="smith")return e;
+  if(e!=="machine")return"";
+  return(name||"").replace(/\(.*?\)/g,"").replace(/\bSingle-Leg\b/gi,"Leg").replace(/\b(Single-Arm|Wide-Grip|Close-Grip|Neutral-Grip|Reverse-Grip|Narrow-Grip)\b/gi,"").replace(/\s+/g," ").trim().toLowerCase();
+}
+// Short "last time" label from the most recent session that has this exercise ("" if never done).
+function lastSessionSummary(name,history){
+  for(const w of history||[]){
+    const ex=(w.exercises||[]).find(e=>e.name===name);
+    if(!ex)continue;
+    let bestW=0,bestR="";
+    for(const s of ex.sets||[]){
+      for(const[wt,r]of[[s.weight,s.reps],[s.weightL,s.repsL],[s.weightR,s.repsR]]){
+        const n=Number(wt||0);if(n>bestW){bestW=n;bestR=r||"";}
+      }
+    }
+    if(bestW>0)return`last ${bestW}${bestR?`×${bestR}`:""}`;
+    const reps=(ex.sets||[]).map(s=>Number(s.reps||0)).filter(n=>n>0);
+    if(reps.length)return`last ${Math.max(...reps)} reps`;
+    return"done before";
+  }
+  return"";
+}
+// Ranked alternatives for a taken machine: same muscle group only, minus anything excluded for the
+// gym type, flagged 🚫, already in this workout, or the exercise itself. Score: same movement
+// pattern (+6) > related movement (+3) > done before (+2) > different equipment from the taken one
+// (+1); variants on the same station as the taken one get -5. Ties keep library order. The best list is
+// picked greedily with a small penalty for repeating an equipment type, so it offers a mix
+// (dumbbells, bodyweight, another machine) instead of five variants on the same station.
+// Returns {best:[{name,reasons}], rest:[name]}.
+function getSwapSuggestions(name,muscle,{library={},gymType="commercial",unavailable=[],inWorkout=[],history=[],bestCount=5}={}){
+  const excl=buildGymExclusionSet(gymType,library);
+  const skip=new Set([name,...unavailable,...inWorkout]);
+  const pat=movementPattern(name),eq=exerciseEquipment(name),station=swapStationKey(name);
+  const scored=(library[muscle]||[]).filter(ex=>!skip.has(ex)&&!excl.has(ex)).map((ex,idx)=>{
+    const p=movementPattern(ex),e=exerciseEquipment(ex);
+    const samePattern=pat!=="other"&&p===pat;
+    const related=!samePattern&&p!=="other"&&(SWAP_RELATED[pat]||[]).includes(p);
+    const otherEquip=e!==eq;
+    const last=lastSessionSummary(ex,history);
+    const reasons=[];
+    if(samePattern)reasons.push("same movement");
+    else if(related)reasons.push("similar movement");
+    if(otherEquip&&SWAP_EQUIPMENT_LABELS[e])reasons.push(SWAP_EQUIPMENT_LABELS[e]);
+    if(last)reasons.push(last);
+    const sameStation=!!station&&swapStationKey(ex)===station;
+    return{name:ex,reasons,idx,equip:e,score:(samePattern?6:related?3:0)+(last?2:0)+(otherEquip?1:0)-(sameStation?5:0)};
+  });
+  scored.sort((a,b)=>b.score-a.score||a.idx-b.idx);
+  const best=[],pool=[...scored],used={};
+  while(best.length<bestCount&&pool.length){
+    let bi=0,bv=-Infinity;
+    pool.forEach((c,i)=>{const v=c.score-0.75*(used[c.equip]||0);if(v>bv){bv=v;bi=i;}});
+    const [pick]=pool.splice(bi,1);
+    used[pick.equip]=(used[pick.equip]||0)+1;
+    best.push(pick);
+  }
+  return{best:best.map(({name,reasons})=>({name,reasons})),rest:pool.map(s=>s.name)};
+}
 const EXERCISE_LIBRARY={
   Chest:[
     // Barbell variants listed first so commercial gyms land on the barbell by default; Smith Machine
@@ -1078,6 +1200,10 @@ const css=`
   .swap-option{display:block;width:100%;text-align:left;padding:10px;background:none;border:1px solid transparent;border-radius:4px;color:var(--text);font-family:'IBM Plex Sans',sans-serif;font-size:14px;cursor:pointer;transition:all 0.12s;}
   .swap-option:hover{background:var(--surface);border-color:var(--border);color:var(--accent);}
   .swap-option.current{color:var(--muted);cursor:default;font-style:italic;}
+  .swap-option{min-height:44px;}
+  .swap-reason{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.5px;color:var(--muted);margin-top:3px;}
+  .swap-more{display:block;width:100%;margin-top:6px;padding:10px;min-height:44px;background:none;border:1px dashed var(--border);border-radius:4px;color:var(--muted);font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;cursor:pointer;}
+  .swap-more:hover{border-color:var(--accent2);color:var(--accent2);}
   .history-entry{border:1px solid var(--border);border-radius:8px;margin-bottom:12px;overflow:hidden;}
   .history-header{background:var(--surface);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;}
   .history-date{font-family:'Bebas Neue',sans-serif;font-size:18px;letter-spacing:1px;}
@@ -1577,8 +1703,9 @@ function RestTimer({seconds,activeRest}){
   );
 }
 
-function ExerciseCard({exercise,onChange,onRemove,allowSwap=false,history=[],onMoveUp,onMoveDown,canMoveUp=false,canMoveDown=false,exerciseTiming=null}){
+function ExerciseCard({exercise,onChange,onRemove,allowSwap=false,history=[],onMoveUp,onMoveDown,canMoveUp=false,canMoveDown=false,exerciseTiming=null,workoutNames=[],onSwapContinue=null}){
   const [swapOpen,setSwapOpen]=useState(false);
+  const [showAllSwaps,setShowAllSwaps]=useState(false);
   const [flagged,setFlagged]=useState(()=>loadDifficultExercises().includes(exercise.name));
   const [unavailable,setUnavailable]=useState(()=>loadUnavailableExercises().includes(exercise.name));
   // Re-sync flags when exercise name changes (e.g. after swap)
@@ -1712,7 +1839,9 @@ function ExerciseCard({exercise,onChange,onRemove,allowSwap=false,history=[],onM
   };
   const updateSet=(id,u)=>onChange({...exercise,sets:exercise.sets.map(s=>s.id===id?{...u,_pending:false}:s)});
   const removeSet=(id)=>onChange({...exercise,sets:exercise.sets.filter(s=>s.id!==id)});
-  const swapTo=(newEx)=>{
+  // Set shapes for the swapped-in exercise, built from srcSets. freshIds=true when the sets belong
+  // to a NEW exercise row (machine taken mid-exercise) rather than replacing this one in place.
+  const buildSetsFor=(newEx,srcSets,freshIds=false)=>{
     const isNowUni=isUnilateralExercise(newEx);
     const isNowAssist=ASSISTED_EXERCISES.has(newEx);
     const isNowCardio=CARDIO_EXERCISES.has(newEx)||exercise.muscle==="Cardio";
@@ -1721,7 +1850,8 @@ function ExerciseCard({exercise,onChange,onRemove,allowSwap=false,history=[],onM
     // weight of whatever you swapped out of (which is unrelated and often wrong). 0 = no history.
     const newExLastMax=getLastSessionMaxWeight(newEx,history);
     // Always rebuild sets based on what the NEW exercise needs, preserving values where possible
-    const newSets=exercise.sets.map(s=>{
+    return srcSets.map(src=>{
+      const s={...src,id:freshIds?generateId():src.id};
       if(LEVEL_EXERCISES.has(newEx)){
         return TIMED_EXERCISES.has(newEx)?{id:s.id,level:"",duration:""}:{id:s.id,level:"",reps:s.reps||s.repsL||s.repsR||""};
       } else if(RUNG_EXERCISES.has(newEx)){
@@ -1746,16 +1876,32 @@ function ExerciseCard({exercise,onChange,onRemove,allowSwap=false,history=[],onM
         return{id:s.id,weight:w,reps:r};
       }
     });
+  };
+  const swappedFields=(newEx)=>{
     const savedUrls=loadYoutubeUrls();
+    const isNowCardio=CARDIO_EXERCISES.has(newEx)||exercise.muscle==="Cardio";
+    return{name:newEx,aiWeight:"",aiReps:"",youtubeUrl:savedUrls[newEx]||"",muscle:isNowCardio?"Cardio":exercise.muscle};
+  };
+  const swapTo=(newEx)=>{
     // Preserve superset labels, restore last logged YouTube URL
-    onChange({...exercise,name:newEx,sets:newSets,aiWeight:"",aiReps:"",
-      youtubeUrl:savedUrls[newEx]||"",
-      muscle:isNowCardio?"Cardio":exercise.muscle,
-    });
-    setSwapOpen(false);
+    onChange({...exercise,...swappedFields(newEx),sets:buildSetsFor(newEx,exercise.sets)});
+    setSwapOpen(false);setShowAllSwaps(false);
+  };
+  // "Machine taken" mid-exercise: sets already done stay logged under this exercise; the new one is
+  // inserted right after with the remaining set count. Nothing done yet → plain in-place swap.
+  const doneSets=exercise.sets.filter(st=>hasAnyData(st,exercise.name));
+  const handleSwap=(newEx)=>{
+    if(!doneSets.length||!onSwapContinue){swapTo(newEx);return;}
+    const remaining=exercise.sets.filter(st=>!hasAnyData(st,exercise.name));
+    const src=remaining.length?remaining:[{id:"new"}];
+    onSwapContinue({...exercise,sets:doneSets},{id:generateId(),...swappedFields(newEx),sets:buildSetsFor(newEx,src,true)});
+    setSwapOpen(false);setShowAllSwaps(false);
   };
   const unavailableList=loadUnavailableExercises();
-  const alternatives=(getMergedLibrary()[exercise.muscle]||[]).filter(ex=>!unavailableList.includes(ex));
+  const swapSuggestions=swapOpen?getSwapSuggestions(exercise.name,exercise.muscle,{
+    library:getMergedLibrary(),gymType:loadProfile().gymType,unavailable:unavailableList,
+    inWorkout:workoutNames.filter(n=>n!==exercise.name),history,
+  }):{best:[],rest:[]};
   const ytUrl=exercise.youtubeUrl||"";
   const isValidYt=isSafeYoutubeUrl(ytUrl);
   return(
@@ -1777,18 +1923,35 @@ function ExerciseCard({exercise,onChange,onRemove,allowSwap=false,history=[],onM
           <button onClick={onMoveDown} disabled={!canMoveDown} title="Move down" style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:5,cursor:canMoveDown?"pointer":"default",fontSize:13,lineHeight:1,fontWeight:700,color:canMoveDown?"var(--accent)":"var(--muted)",opacity:canMoveDown?1:0.4,padding:"12px 10px",minWidth:44,minHeight:44}}>↓</button>
           <button onClick={handleUnavailable} title={unavailable?"Mark as available at my gym":"Mark as unavailable at my gym"} style={{background:"none",border:"none",cursor:"pointer",fontSize:16,opacity:unavailable?1:0.25,padding:"10px 10px",transition:"opacity 0.15s",minWidth:44,minHeight:44,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>🚫</button>
           <button onClick={handleFlag} title={flagged?"Remove difficulty flag":"Flag as needs work"} style={{background:"none",border:"none",cursor:"pointer",fontSize:16,opacity:flagged?1:0.3,padding:"10px 10px",transition:"opacity 0.15s",minWidth:44,minHeight:44,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>🚩</button>
-          {allowSwap&&<button className="btn-swap" style={{padding:"10px 8px",minWidth:44,flexShrink:0}} title={swapOpen?"Cancel swap":"Swap this exercise"} onClick={()=>setSwapOpen(o=>!o)}>{swapOpen?"✕":"⇄"}</button>}
+          {allowSwap&&<button className="btn-swap" style={{padding:"10px 8px",minWidth:44,flexShrink:0}} title={swapOpen?"Cancel swap":"Machine taken? Swap this exercise"} aria-label={swapOpen?"Cancel swap":"Machine taken? Swap this exercise"} onClick={()=>{setSwapOpen(o=>!o);setShowAllSwaps(false);}}>{swapOpen?"✕":"⇄"}</button>}
           <button className="btn btn-danger" onClick={()=>{if(window.confirm(`Remove ${exercise.name} and its logged sets from this workout?`))onRemove();}} style={{whiteSpace:"nowrap",flexShrink:0,padding:"12px 10px",fontSize:16}} title={`Remove ${exercise.name}`}>🗑</button>
         </div>
       </div>
       {swapOpen&&(
         <div className="swap-drawer">
-          <div className="swap-drawer-label">Choose an alternative</div>
-          {alternatives.map(ex=>(
-            <button key={ex} className={`swap-option ${ex===exercise.name?"current":""}`} onClick={()=>ex!==exercise.name&&swapTo(ex)}>
-              {ex===exercise.name?`${ex} (current)`:ex}
+          <div className="swap-drawer-label">Machine taken? Best swaps</div>
+          {swapSuggestions.best.length===0&&(
+            <div className="swap-reason" style={{padding:"4px 2px 8px"}}>No other {exercise.muscle} exercises fit your gym type. Change it in your profile, or un-flag 🚫 exercises.</div>
+          )}
+          {swapSuggestions.best.map(s=>(
+            <button key={s.name} className="swap-option" onClick={()=>handleSwap(s.name)}>
+              <div>{s.name}</div>
+              {s.reasons.length>0&&<div className="swap-reason">{s.reasons.join(" · ")}</div>}
             </button>
           ))}
+          {swapSuggestions.rest.length>0&&(showAllSwaps?(
+            <>
+              <div className="swap-drawer-label" style={{marginTop:10}}>All {exercise.muscle} options</div>
+              {swapSuggestions.rest.map(n=>(
+                <button key={n} className="swap-option" onClick={()=>handleSwap(n)}>{n}</button>
+              ))}
+            </>
+          ):(
+            <button className="swap-more" onClick={()=>setShowAllSwaps(true)}>Show {swapSuggestions.rest.length} more</button>
+          ))}
+          {doneSets.length>0&&onSwapContinue&&(
+            <div className="swap-reason" style={{marginTop:8}}>Your {doneSets.length} finished set{doneSets.length===1?"":"s"} stay{doneSets.length===1?"s":""} logged under {exercise.name}. The swap is added right after it.</div>
+          )}
         </div>
       )}
       {exercise.aiWeight&&!isTimed&&(()=>{
@@ -2822,6 +2985,11 @@ function GymTracker(){
     if(next.length===0)setWasRestoredFromDraft(false);
     return next;
   });
+  // Machine taken mid-exercise: keep the finished sets on the original row and insert the swap after it.
+  const continueWithSwap=(id,trimmed,added)=>setExercises(prev=>{
+    const i=prev.findIndex(e=>e.id===id);if(i<0)return prev;
+    const next=[...prev];next[i]=trimmed;next.splice(i+1,0,added);return next;
+  });
   const moveExercise=(id,dir)=>setExercises(prev=>{
     const i=prev.findIndex(e=>e.id===id);if(i<0)return prev;
     const j=dir==="up"?i-1:i+1;if(j<0||j>=prev.length)return prev;
@@ -3550,7 +3718,7 @@ NOTE: build exactly ${pairCount} superset pairs in the "supersets" array (one ob
                           {ex.supersetLabel==="A"?"A — DO FIRST":"B — DO SECOND"}
                         </div>
                       )}
-                      <ExerciseCard exercise={ex} history={history} onChange={u=>updateExercise(ex.id,u)} onRemove={()=>removeExercise(ex.id)} allowSwap={loadedFromAI} onMoveUp={()=>moveExercise(ex.id,"up")} onMoveDown={()=>moveExercise(ex.id,"down")} canMoveUp={i>0} canMoveDown={i<exercises.length-1} exerciseTiming={intensityLevel!==3&&sessionTiming&&sessionTiming.exerciseTimes?sessionTiming.exerciseTimes[ex.id]:null}/>
+                      <ExerciseCard exercise={ex} history={history} onChange={u=>updateExercise(ex.id,u)} onRemove={()=>removeExercise(ex.id)} allowSwap workoutNames={exercises.map(e=>e.name)} onSwapContinue={(trimmed,added)=>continueWithSwap(ex.id,trimmed,added)} onMoveUp={()=>moveExercise(ex.id,"up")} onMoveDown={()=>moveExercise(ex.id,"down")} canMoveUp={i>0} canMoveDown={i<exercises.length-1} exerciseTiming={intensityLevel!==3&&sessionTiming&&sessionTiming.exerciseTimes?sessionTiming.exerciseTimes[ex.id]:null}/>
                       {ex.supersetLabel==="B"&&ex.restSeconds&&<RestTimer seconds={ex.restSeconds} activeRest={ex.activeRest||null}/>}
                     </div>
                   );
@@ -3909,6 +4077,7 @@ NOTE: build exactly ${pairCount} superset pairs in the "supersets" array (one ob
 
             <div className="section-label">Tips You'll Miss On Your First Session</div>
             <div className="help-p"><b>The 🚫 icon</b> marks a machine as unavailable at your gym — the AI stops suggesting it.</div>
+            <div className="help-p"><b>Machine taken? Tap ⇄</b> on any exercise. You get the best same-muscle swaps your gym type has (same movement first, different equipment, with your last weight if you've done it). Sets you already finished stay logged; the swap is added right after.</div>
             <div className="help-p"><b>The 🚩 icon</b> flags an exercise you want emphasized. The AI weights flagged exercises more heavily in future plans.</div>
             <div className="help-p"><b>The "below last" warning</b> appears if you enter a weight lower than your last session — a safety net against under-lifting by accident.</div>
             <div className="help-p">The <b>⇄</b> swap button pre-fills the new exercise at <i>your last weight for that exercise</i>, not the weight of what you swapped out of.</div>
